@@ -1537,7 +1537,7 @@ function createMessagingCases(): Array<Omit<ProviderTestCase, 'suite'>> {
     },
     {
       id: 'messaging-subscription-lifecycle',
-      label: 'Subscribe/unsubscribe lifecycle and subscription_not_found',
+      label: 'Subscribe/unsubscribe lifecycle; unsubscribe is idempotent',
       run: async context => {
         const subscription = await callSwarm<SwarmSubscribeResult>(context.provider, 'swarm_subscribe', {
           kind: 'gsoc',
@@ -1550,11 +1550,22 @@ function createMessagingCases(): Array<Omit<ProviderTestCase, 'suite'>> {
           subscriptionId: subscription.subscriptionId,
         });
         assertEqual(unsubscribed.unsubscribed, true, 'unsubscribe result');
-        const notFound = await expectProviderReason(
-          () => callSwarm(context.provider, 'swarm_unsubscribe', { subscriptionId: 'nonexistent-subscription' }),
-          'subscription_not_found',
+        // SWIP messaging: unsubscribe is idempotent and answers an id that
+        // is already closed or never existed the same way, so a page cannot
+        // probe for other origins' subscription ids.
+        const again = await callSwarm<{ unsubscribed: boolean }>(context.provider, 'swarm_unsubscribe', {
+          subscriptionId: subscription.subscriptionId,
+        });
+        assertEqual(again.unsubscribed, true, 'unsubscribing a closed subscription');
+        const unknown = await callSwarm<{ unsubscribed: boolean }>(context.provider, 'swarm_unsubscribe', {
+          subscriptionId: 'nonexistent-subscription',
+        });
+        assertEqual(unknown.unsubscribed, true, 'unsubscribing an unknown id');
+        const empty = await expectProviderReason(
+          () => callSwarm(context.provider, 'swarm_unsubscribe', { subscriptionId: '' }),
+          'invalid_params',
         );
-        return { subscription, notFound };
+        return { subscription, again, unknown, empty };
       },
     },
     {
